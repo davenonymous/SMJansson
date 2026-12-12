@@ -69,7 +69,7 @@ You do not need to load the extension yourself. SourceMod loads it the first tim
 To check that it is loaded, run `sm exts list` in the server console. The list contains a line like this:
 
 ```
-[05] SMJansson (2.15.1/1): JSON parser/writer
+[05] SMJansson (2.15.1/2): JSON parser/writer
 ```
 
 ## Using SMJansson in a plugin

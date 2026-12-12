@@ -41,9 +41,9 @@
 /* Basic information exposed publicly */
 #define SMEXT_CONF_NAME			"SMJansson"
 #define SMEXT_CONF_DESCRIPTION	"JSON parser/writer"
-#define SMEXT_CONF_VERSION		"2.15.1/1"
-#define SMEXT_CONF_AUTHOR		"Thrawn2"
-#define SMEXT_CONF_URL			"https://github.com/thraaawn/SMJansson"
+#define SMEXT_CONF_VERSION		"2.15.1/2"
+#define SMEXT_CONF_AUTHOR		"davenonymous"
+#define SMEXT_CONF_URL			"https://github.com/davenonymous/SMJansson"
 #define SMEXT_CONF_LOGTAG		"SMJSON"
 #define SMEXT_CONF_LICENSE		"GPL"
 #define SMEXT_CONF_DATESTRING	__DATE__
