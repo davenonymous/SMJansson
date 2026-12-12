@@ -8,7 +8,8 @@ SMJansson is a SourceMod extension that lets plugins read and write JSON. It wra
 - turn those values back into JSON text or write them to a file.
 
 Every JSON value is a SourceMod `Handle`. The functions are plain natives named `json_*`, with the same names and
-meanings as in the Jansson C library. There are no methodmaps.
+meanings as in the Jansson C library. A second include file, `smjansson-ng.inc`, offers the same functions as
+methodmaps with a type for each kind of JSON value; see [Methodmaps (smjansson-ng.inc)](#methodmaps-smjansson-nginc).
 
 ## Contents
 
@@ -26,6 +27,7 @@ meanings as in the Jansson C library. There are no methodmaps.
   - [File paths](#file-paths)
 - [Examples](#examples)
 - [Function reference](#function-reference)
+- [Methodmaps (smjansson-ng.inc)](#methodmaps-smjansson-nginc)
 - [Troubleshooting](#troubleshooting)
 - [What SMJansson cannot do](#what-smjansson-cannot-do)
 - [Building from source](#building-from-source)
@@ -49,19 +51,20 @@ for every game SourceMod supports.
    | `addons/sourcemod/extensions/smjansson.ext.so` (Linux) or `.dll` (Windows) | The extension for 32-bit servers. |
    | `addons/sourcemod/extensions/x64/smjansson.ext.so` (Linux) or `.dll` (Windows) | The extension for 64-bit servers. |
    | `addons/sourcemod/scripting/include/smjansson.inc` | The include file for compiling plugins. The server does not need it. |
+   | `addons/sourcemod/scripting/include/smjansson-ng.inc` | The include file with [methodmaps](#methodmaps-smjansson-nginc), on top of `smjansson.inc`. The server does not need it. |
    | `addons/sourcemod/licenses/smjansson/` | The license texts of SMJansson and Jansson. |
 
    SourceMod uses the binary that matches the server: a 32-bit server the one in `extensions/`, a 64-bit server the
    one in `extensions/x64/`. Keeping both is fine.
 
-3. Copy `smjansson.inc` to `addons/sourcemod/scripting/include/` on the machine where you compile your plugins, if
+3. Copy `smjansson.inc` and `smjansson-ng.inc` to `addons/sourcemod/scripting/include/` on the machine where you compile your plugins, if
    that is not the server.
 
 The Linux binaries need glibc 2.29 or newer (any Linux distribution released since 2019). To build the files
 yourself instead, see [Building from source](#building-from-source).
 
 You do not need to load the extension yourself. SourceMod loads it the first time a plugin that includes
-`smjansson.inc` is loaded.
+`smjansson.inc` or `smjansson-ng.inc` is loaded.
 
 To check that it is loaded, run `sm exts list` in the server console. The list contains a line like this:
 
@@ -1658,6 +1661,257 @@ Things to know:
   with the message `Invalid pack String '<format>'. Type '<character>' not supported at <position>`. Use only fixed
   format strings that you have tested.
 
+## Methodmaps (smjansson-ng.inc)
+
+`smjansson-ng.inc` is a second include file with methodmaps over the same natives. Every kind of JSON value has its
+own type, so the compiler tells an object from an array or a string, and objects and arrays read and write plain values
+without temporary handles. It needs no other extension version: it works with every SMJansson that has the `json_*`
+natives.
+
+```sourcepawn
+#include <sourcemod>
+#include <smjansson-ng>
+```
+
+`smjansson-ng.inc` includes `smjansson.inc`, so the `json_*` functions stay available, the library name is still
+`jansson`, and making the extension optional works as described in
+[Using SMJansson in a plugin](#using-smjansson-in-a-plugin), with `<smjansson-ng>` in place of `<smjansson>`.
+
+### Types
+
+| Type | Holds | Create with |
+|---|---|---|
+| `JsonValue` | any JSON value; the base of all types below except the iterator | `JsonValue.FromString`, `JsonValue.FromFile` |
+| `JsonObject` | key-value pairs | `new JsonObject()`, `JsonObject.FromString`, `JsonObject.FromFile` |
+| `JsonArray` | an ordered list of values | `new JsonArray()`, `JsonArray.FromString`, `JsonArray.FromFile` |
+| `JsonString` | text | `new JsonString("text")` |
+| `JsonInteger` | a whole number | `new JsonInteger(5)` |
+| `JsonReal` | a floating-point number | `new JsonReal(0.5)` |
+| `JsonBool` | true or false | `new JsonBool(true)` |
+| `JsonNull` | null | `new JsonNull()` |
+| `JsonObjectIterator` | a position in a `JsonObject` | `JsonObject.Iterate` |
+
+`JsonType` names the kind of a value: `JsonType_Object`, `JsonType_Array`, `JsonType_String`, `JsonType_Integer`,
+`JsonType_Real`, `JsonType_True`, `JsonType_False` and `JsonType_Null`, with the same values as `json_type`. The
+`TypeOf` methods of objects and arrays also return `JsonType_Missing` for a key or index that holds no value.
+
+### Rules for the methodmaps
+
+- **Delete every handle a method returns.** As with the `json_*` functions ([Rule 1](#rule-1-close-every-handle-you-get)),
+  every returned handle is a new one that you own.
+- **No method takes over a handle you give it.** `Set`, `Push`, `Insert`, `Update` and the iterator's `SetValue`
+  store the value and leave your handle to you: delete it when you no longer need it. There are no `_new` variants;
+  `SetString`, `SetInt`, `PushBool` and the other typed setters store plain values without a handle.
+- **Values are shared, not copied**, as in [Rule 3](#rule-3-a-value-taken-from-an-object-or-array-is-shared-not-copied):
+  a nested object from `GetObject` changes its parent when you change it, and an object you `Set` into a parent
+  changes with it. Use `DeepCopy` for an independent copy.
+- **Typed getters return a default.** `GetString`, `GetInt`, `GetFloat` and `GetBool` return the default you pass
+  (or `""`, `0`, `0.0`, `false`) when the key or index is missing, holds JSON null or holds another type. `GetInt`
+  reads only integers (a real such as `1.0` gives the default), `GetFloat` reads integers and reals, and `GetBool`
+  reads `true`, `false` and integers (`0` is false, any other integer true). `GetObject` and `GetArray` return
+  `null` in those cases. When you need to tell the cases apart, use `HasKey` (the key exists), `HasValue` (it exists
+  and is not JSON null) or `TypeOf`.
+- **The compiler checks the type of the variable, not of the value.** `GetObject`, `GetArray` and the typed
+  `FromString` and `FromFile` check the kind at run time; `view_as<JsonObject>(value)` does not, so check
+  `value.Type` first.
+- **Strings must be valid UTF-8.** `new JsonString()` raises an error for invalid UTF-8; `SetString`, `PushString`
+  and `JsonString.SetValue` return `false` and change nothing.
+- **Parsing accepts any value at the top level**, also a single string or number. `JsonObject.FromString` and
+  `JsonArray.FromString` (and `FromFile`) return `null` for another kind, with the reason
+  `expected a JSON object at the top level` or `expected a JSON array at the top level`. Pass an error buffer to get
+  the reason, such as `unexpected token near ',' (line 2, column 3)`. Parsing logs nothing, unlike `json_load`:
+  without an error buffer a failure only returns `null`.
+- **Encoding writes any value**, also a single string or number. `ToString` and `ToFile` take the
+  [encoding flags](#json_dump_ex) of `smjansson.inc`; without flags the text is on one line.
+- Errors on `null`, closed or foreign handles are the same as for the `json_*` functions
+  ([How errors are reported](#how-errors-are-reported)).
+
+### Example: build an object and write it to a file
+
+```sourcepawn
+void SaveStats()
+{
+    JsonObject stats = new JsonObject();
+    stats.SetString("map", "cp_badlands");
+    stats.SetInt("rounds", 5);
+    stats.SetFloat("ratio", 0.75);
+    stats.SetBool("overtime", false);
+    stats.SetNull("winner");
+
+    JsonArray scores = new JsonArray();
+    scores.PushInt(3);
+    scores.PushInt(2);
+    stats.Set("scores", scores);
+    delete scores;              // stats keeps the array
+
+    char json[256];
+    stats.ToString(json, sizeof(json));
+    PrintToServer("%s", json);
+
+    stats.ToFile("cfg/stats.json", JSON_INDENT(4));
+    delete stats;
+}
+```
+
+Output:
+
+```
+{"map": "cp_badlands", "rounds": 5, "ratio": 0.75, "overtime": false, "winner": null, "scores": [3, 2]}
+```
+
+### Example: read a config file with defaults
+
+```sourcepawn
+void LoadConfig()
+{
+    char error[256];
+    JsonObject config = JsonObject.FromFile("cfg/myplugin.json", 0, error, sizeof(error));
+    if (config == null)
+    {
+        LogError("cfg/myplugin.json: %s", error);
+        return;
+    }
+
+    char hostname[64];
+    config.GetString("hostname", hostname, sizeof(hostname), "My Server");
+    int port = config.GetInt("port", 27015);
+    bool verbose = config.GetBool("verbose");
+
+    JsonArray admins = config.GetArray("admins");   // null if missing or not an array
+    if (admins != null)
+    {
+        char steamId[32];
+        for (int i = 0; i < admins.Length; i++)
+        {
+            if (admins.GetString(i, steamId, sizeof(steamId)) != -1)
+            {
+                PrintToServer("admin %s", steamId);
+            }
+        }
+        delete admins;
+    }
+
+    PrintToServer("%s:%d verbose=%d", hostname, port, verbose);
+    delete config;
+}
+```
+
+With `cfg/myplugin.json` holding `{"port": 27016, "admins": ["STEAM_0:1:1"], "verbose": null}` this prints:
+
+```
+admin STEAM_0:1:1
+My Server:27016 verbose=0
+```
+
+### Example: loop over all keys of an object
+
+```sourcepawn
+void PrintKeys(JsonObject obj)
+{
+    for (JsonObjectIterator it = obj.Iterate(); it != null; it = it.Next(obj))
+    {
+        char key[64];
+        it.GetKey(key, sizeof(key));
+
+        JsonValue value = it.GetValue();
+        if (value.Type == JsonType_Integer)
+        {
+            PrintToServer("%s = %d", key, view_as<JsonInteger>(value).Value);
+        }
+        delete value;
+    }
+}
+```
+
+For `{"a": 1, "b": "x", "c": 3}` this prints:
+
+```
+a = 1
+c = 3
+```
+
+`Iterate` returns `null` for an empty object, so the loop needs no other check. `Next` deletes the iterator it is
+called on and returns the next one, or `null` after the last key. If you leave the loop early (`break` or `return`),
+delete the iterator yourself. Do not add or remove keys during the loop, and do not delete the object before the
+iterator.
+
+### Method reference
+
+`JsonValue`, and so every type below except the iterator:
+
+| Member | What it does |
+|---|---|
+| `Type` | The kind of the value, a `JsonType`. |
+| `Equals(other)` | True if both values are equal, by the rules of [json_equal](#json_equal). |
+| `DeepCopy()` | An independent copy of the value and everything in it. Objects and arrays return their own type. |
+| `ToString(buffer, maxlength, flags = 0)` | Writes the value as JSON text. Returns the length of the whole text (at least `maxlength` if it was cut off). |
+| `ToFile(path, flags = 0)` | Writes the value to a file, see [File paths](#file-paths). Returns `false` if the file can not be written. |
+| `JsonValue.FromString(text, flags = 0, error = "", errorLength = 0)` | Parses JSON text with the [parse flags](#parse-flags). Returns `null` on invalid JSON. |
+| `JsonValue.FromFile(path, flags = 0, error = "", errorLength = 0)` | Parses a JSON file. Returns `null` if it can not be opened or holds no valid JSON. |
+
+`JsonObject`:
+
+| Member | What it does |
+|---|---|
+| `new JsonObject()` | An empty object. |
+| `Size` | The number of keys. |
+| `HasKey(key)` | True if the key exists, also when it holds JSON null. |
+| `HasValue(key)` | True if the key exists and does not hold JSON null. |
+| `TypeOf(key)` | The kind of the key's value, or `JsonType_Missing`. |
+| `Get(key)` | The key's value, or `null`. |
+| `GetObject(key)`, `GetArray(key)` | The key's object or array, or `null` if missing or of another kind. |
+| `GetString(key, buffer, maxlength, defaultValue = "")` | Copies the string or the default. Returns the length of the whole string, or `-1` when the default was copied. |
+| `GetInt(key, defaultValue = 0)` | The integer, or the default. |
+| `GetFloat(key, defaultValue = 0.0)` | The integer or real, or the default. |
+| `GetBool(key, defaultValue = false)` | The boolean (an integer counts: `0` is false, any other true), or the default. |
+| `Set(key, value)` | Stores a value under the key. Returns `false` if the key is not valid UTF-8. |
+| `SetString(key, value)`, `SetInt`, `SetFloat`, `SetBool`, `SetNull(key)` | Store a plain value under the key. Return `false` if the key (or the string) is not valid UTF-8. |
+| `Remove(key)` | Removes the key. Returns `false` if it does not exist. |
+| `Clear()` | Removes all keys. |
+| `Update(other)`, `UpdateExisting(other)`, `UpdateMissing(other)`, `UpdateRecursive(other)` | Merge another object in, as [json_object_update](#json_object_update) and its variants. |
+| `Iterate()` | An iterator at the first key, or `null` for an empty object. |
+| `Copy()` | A copy that shares the values in it with this object. |
+| `JsonObject.FromString(...)`, `JsonObject.FromFile(...)` | As for `JsonValue`, and `null` if the top level is not an object. |
+
+`JsonArray`:
+
+| Member | What it does |
+|---|---|
+| `new JsonArray()` | An empty array. |
+| `Length` | The number of elements. |
+| `TypeOf(index)` | The kind of the element, or `JsonType_Missing`. |
+| `Get(index)`, `GetObject(index)`, `GetArray(index)` | The element, as for objects. |
+| `GetString(index, ...)`, `GetInt(index, ...)`, `GetFloat(index, ...)`, `GetBool(index, ...)` | The element's value or the default, as for objects. |
+| `Set(index, value)` and `SetString`, `SetInt`, `SetFloat`, `SetBool`, `SetNull(index)` | Replace the element at an index from 0 to `Length - 1`. Return `false` if there is none (or the string is not valid UTF-8). |
+| `Push(value)` and `PushString`, `PushInt`, `PushFloat`, `PushBool`, `PushNull()` | Append a value. `PushString` returns `false` for invalid UTF-8. |
+| `Insert(index, value)` | Inserts at an index from 0 to `Length`. Returns `false` out of range. |
+| `Remove(index)` | Removes the element. Returns `false` if there is none. |
+| `Clear()` | Removes all elements. |
+| `Extend(other)` | Appends all elements of another array. |
+| `Copy()` | A copy that shares the elements with this array. |
+| `JsonArray.FromString(...)`, `JsonArray.FromFile(...)` | As for `JsonValue`, and `null` if the top level is not an array. |
+
+The plain values:
+
+| Member | What it does |
+|---|---|
+| `new JsonString(value)` | A string. Raises an error for invalid UTF-8. |
+| `JsonString.GetValue(buffer, maxlength)` | Copies the text. Returns the length of the whole text. |
+| `JsonString.SetValue(value)` | Replaces the text. Returns `false` for invalid UTF-8. |
+| `new JsonInteger(value)`, `JsonInteger.Value` | An integer and its value (get and set). |
+| `new JsonReal(value)`, `JsonReal.Value` | A real and its value (get and set). |
+| `new JsonBool(value)`, `JsonBool.Value` | True or false and its value (get only). |
+| `new JsonNull()` | JSON null. |
+
+`JsonObjectIterator`:
+
+| Member | What it does |
+|---|---|
+| `GetKey(buffer, maxlength)` | Copies the key. Returns the length of the whole key. |
+| `GetValue()` | The value at the iterator. |
+| `SetValue(obj, value)` | Replaces the value at the iterator in `obj`, the object it belongs to. |
+| `Next(obj)` | Deletes this iterator and returns the one at the next key, or `null` after the last key. |
+
 ## Troubleshooting
 
 Search this section for the message you see.
@@ -1764,21 +2018,26 @@ on Windows):
 build/package/addons/sourcemod/extensions/smjansson.ext.so       (32-bit)
 build/package/addons/sourcemod/extensions/x64/smjansson.ext.so   (64-bit)
 build/package/addons/sourcemod/scripting/include/smjansson.inc
+build/package/addons/sourcemod/scripting/include/smjansson-ng.inc
 ```
 
 ## Tests
 
 `tests/test_smjansson.sp` tests every native and stock of `smjansson.inc` as a plugin calls them: the values, which
 natives close the Handle they are given, the return values on failure, the decoding and encoding flags, the error codes
-and the native errors. It runs under [sm-runner](https://github.com/davenonymous/sm-runner)'s smrunner, a simulated
-server. Compile it with `pawn/scripting/include` and smrunner's `share/include` on the include path, then run it against
-the built extensions:
+and the native errors. `tests/test_smjansson_ng.sp` tests the methodmaps of `smjansson-ng.inc` in the same way: the
+values, the defaults of the typed getters, which values are shared, the handles left to the caller, parsing with its
+error reports, and encoding. Both run under [sm-runner](https://github.com/davenonymous/sm-runner)'s smrunner, a
+simulated server. Compile each with `pawn/scripting/include` and smrunner's `share/include` on the include path, then
+run it against the built extensions:
 
 ```
 spcomp64 -i pawn/scripting/include -i <smrunner>/share/include tests/test_smjansson.sp -o test_smjansson.smx
 smrunner test test_smjansson.smx --extensions build/package/addons/sourcemod/extensions
 smrunner64 test test_smjansson.smx --extensions build/package/addons/sourcemod/extensions
 ```
+
+The same commands with `test_smjansson_ng` run the tests of `smjansson-ng.inc`.
 
 `smrunner` loads the 32-bit extension, `smrunner64` the 64-bit one. The tests write files below the game folder's
 `cfg/` and one file in `/tmp`, which they delete again.

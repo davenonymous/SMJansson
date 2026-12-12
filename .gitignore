@@ -1,6 +1,9 @@
 # vim swap files
 *.swp
 
+# plans and notes of Claude Code sessions
+.claude/
+
 # build folder
 build/*
 

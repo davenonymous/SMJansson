@@ -42,5 +42,6 @@ def CopyFiles(src, dest, files):
 CopyFiles('pawn/scripting/include', 'addons/sourcemod/scripting/include',
   [
     'smjansson.inc',
+    'smjansson-ng.inc',
   ]
 )

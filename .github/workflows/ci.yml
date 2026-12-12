@@ -124,7 +124,8 @@ jobs:
             cp "$package/extensions/smjansson.ext.dll" "$stage/extensions/"
             cp "$package/extensions/x64/smjansson.ext.dll" "$stage/extensions/x64/"
           fi
-          cp extension/pawn/scripting/include/smjansson.inc "$stage/scripting/include/"
+          cp extension/pawn/scripting/include/smjansson.inc extension/pawn/scripting/include/smjansson-ng.inc \
+            "$stage/scripting/include/"
           cp extension/LICENSE.txt "$stage/licenses/smjansson/"
           cp extension/licenses/GPLv2.txt extension/licenses/GPLv3.txt "$stage/licenses/smjansson/licenses/"
           cp extension/jansson/LICENSE "$stage/licenses/smjansson/jansson/"
